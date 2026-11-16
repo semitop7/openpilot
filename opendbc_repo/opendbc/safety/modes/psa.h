@@ -37,6 +37,10 @@
 static uint32_t psa_eps_bus = PSA_MAIN_BUS;
 static int psa_torque_factor_last = 0;
 
+static uint32_t psa_read_be16(const CANPacket_t *msg, int offset) {
+  return ((uint32_t)msg->data[offset] << 8U) | (uint32_t)msg->data[offset + 1];
+}
+
 static uint8_t psa_get_counter(const CANPacket_t *msg) {
   uint8_t cnt = 0;
   if (msg->addr == PSA_HS2_DAT_MDD_CMD_452) {
@@ -52,7 +56,7 @@ static uint8_t psa_get_counter(const CANPacket_t *msg) {
 
 static uint32_t psa_get_checksum(const CANPacket_t *msg) {
   int chk_pos = (msg->addr == PSA_HS2_DYN_UCF_MDD_32D) ? 7 : 5;
-  return msg->data[chk_pos] & 0xFU;
+  return (uint32_t)msg->data[chk_pos] & 0xFU;
 }
 
 static uint8_t _psa_compute_checksum(const CANPacket_t *msg, uint8_t chk_ini, int chk_pos) {
@@ -89,8 +93,8 @@ static void psa_rx_hook(const CANPacket_t *msg) {
     // the ESP's vehicle speed carries a counter and checksum, the wheel speeds in Dyn4_FRE do not.
     // It reads 0.3% below their average, measured over three drives
     if (msg->addr == PSA_HS2_DYN_ABR_38D) {
-      int speed = (msg->data[0] << 8) | msg->data[1];
-      UPDATE_VEHICLE_SPEED(speed * 0.01 * KPH_TO_MS);  // VITESSE_VEHICULE_ROUES
+      uint32_t speed = psa_read_be16(msg, 0);
+      UPDATE_VEHICLE_SPEED((float)speed * 0.01f * KPH_TO_MS);  // VITESSE_VEHICULE_ROUES
     }
   }
 
@@ -139,7 +143,7 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
   bool tx = true;
   static const AngleSteeringLimits PSA_STEERING_LIMITS = {
     .max_angle = 3900,  // 390 deg
-    .angle_deg_to_can = 10,
+    .angle_deg_to_can = 10.0f,
     .frequency = 100U,
   };
 
@@ -163,7 +167,7 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
   // Safety check for LKA
   if (msg->addr == PSA_LANE_KEEP_ASSIST) {
     // SET_ANGLE
-    int desired_angle = to_signed((msg->data[6] << 6) | ((msg->data[7] & 0xFCU) >> 2), 14);
+    int desired_angle = to_signed(psa_read_be16(msg, 6) >> 2U, 14);
     // TORQUE_FACTOR, any assist at all steers the car
     int torque_factor = (msg->data[5] & 0xFEU) >> 1;
     // except while it winds down after lateral goes inactive: the assist may only fall, with the
