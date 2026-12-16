@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from opendbc.car.car_helpers import interfaces
 from opendbc.car.honda.values import CAR as HONDA_CAR
 from opendbc.car.hyundai.values import CAR as HYUNDAI_CAR, HyundaiFlags
+from opendbc.car.psa.values import CAR as PSA_CAR
 from openpilot.common.test import require_value
 from openpilot.cereal import log, messaging
 from openpilot.common.params import Params
@@ -89,11 +90,68 @@ class TrafficOwnerTests(unittest.TestCase):
     }
     return messaging.log_from_bytes(message.to_bytes())
 
-  def sample(self, now=NOW, event=None):
+  def sample(self, now=NOW, event=None, *, controller_toggle=False, controller_requested=None):
     self.sm.advance(now)
     return self.owner.sample(event, params=self.params, settings=self.settings,
                              sm=self.sm, cp=self.cp, drive_id=DRIVE,
-                             now_mono_ns=now, now_boot_ns=BOOT + now - NOW)
+                             now_mono_ns=now, now_boot_ns=BOOT + now - NOW,
+                             controller_toggle=controller_toggle, controller_requested=controller_requested)
+
+  def test_psa_traffic_follows_lka_or_lpa_and_applies_with_longitudinal_authority(self):
+    for platform in PSA_CAR:
+      with self.subTest(platform=platform):
+        self.owner = TrafficOwner()
+        self.cp = interfaces[platform].get_non_essential_params(platform)
+        self.cp.openpilotLongitudinalControl = True
+        car_state = self.sm.payloads['carState']
+        self.sm.payloads['carControl'].longActive = False
+        car_state.psaLkaOrLpaState = 'on'
+        verdict = self.sample()
+        self.assertTrue(verdict.requested)
+        self.assertIsNone(verdict.effective)
+        self.sm.payloads['carControl'].longActive = True
+        self.assertTrue(self.sample().effective)
+        car_state.psaLkaOrLpaState = 'off'
+        self.assertFalse(self.sample().effective)
+        car_state.psaLkaOrLpaState = 'on'
+        self.assertTrue(self.sample().effective)
+        car_state.psaLkaOrLpaState = 'unknown'
+        self.assertIsNone(self.sample().effective)
+
+        self.sm.payloads['carControl'].longActive = False
+        car_state.psaLkaOrLpaState = 'off'
+        self.assertFalse(self.sample().requested)
+        self.sm.payloads['carControl'].longActive = True
+        self.assertFalse(self.sample().effective)
+
+  def test_psa_manual_toggle_can_override_lka_or_lpa(self):
+    platform = PSA_CAR.PSA_PEUGEOT_2008_DIESEL
+    self.cp = interfaces[platform].get_non_essential_params(platform)
+    self.cp.openpilotLongitudinalControl = True
+    self.sm.payloads['carState'].psaLkaOrLpaState = 'on'
+    self.assertTrue(self.sample().effective)
+    self.assertFalse(self.sample(controller_toggle=True).effective)
+    self.assertFalse(self.sample().effective)
+    self.assertTrue(self.sample(controller_toggle=True).effective)
+    self.assertTrue(self.sample().effective)
+
+  def test_psa_manual_command_uses_explicit_target_and_reset_restores_lka_or_lpa(self):
+    platform = PSA_CAR.PSA_PEUGEOT_2008_DIESEL
+    self.cp = interfaces[platform].get_non_essential_params(platform)
+    self.cp.openpilotLongitudinalControl = True
+    car_state = self.sm.payloads['carState']
+    car_state.psaLkaOrLpaState = 'on'
+    self.assertTrue(self.sample().effective)
+    verdict = self.sample(controller_toggle=True, controller_requested=True)
+    self.assertTrue(verdict.effective)
+    self.assertTrue(verdict.controller_source)
+    car_state.psaLkaOrLpaState = 'off'
+    self.assertTrue(self.sample().effective)
+    self.assertFalse(self.sample(controller_toggle=True, controller_requested=False).effective)
+    car_state.psaLkaOrLpaState = 'on'
+    self.assertFalse(self.sample().effective)
+    self.owner.reset()
+    self.assertTrue(self.sample().effective)
 
   def test_valid_conditional_preference_change_preserves_controller_intent(self):
     self.sm.advance(NOW)

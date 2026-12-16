@@ -204,6 +204,8 @@ struct CarState {
   lowSpeedAlert @56 :Bool;  # lost steering control due to a dynamic min steering speed
   blockPcmEnable @60 :Bool;  # whether to allow PCM to enable this frame
   carNotReady @61 :Bool;  # car is transiently refusing engagement, used to prevent a fault if engaged
+  psaLpaState @62 :PsaLaneAssistState;  # Lane Positioning Assist state reported by the PSA camera.
+  psaLkaOrLpaState @63 :PsaLaneAssistState;  # LKA or LPA enabled according to the PSA camera.
 
   # cruise state
   cruiseState @10 :CruiseState;
@@ -228,6 +230,12 @@ struct CarState {
 
   fuelGauge @41 :Float32; # battery or fuel tank level from [0.0, 1.0]
   charging @43 :Bool;
+
+  enum PsaLaneAssistState {
+    unknown @0;
+    off @1;
+    on @2;
+  }
 
   struct WheelSpeeds {
     # optional wheel speeds

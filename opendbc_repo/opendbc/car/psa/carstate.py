@@ -123,7 +123,16 @@ class CarState(CarStateBase):
       ret.gearShifter = GearShifter.drive
 
     # raw DRIVE signal to echo back on CAN (0: D, 1: B)
-    self.lka_drive_mode = int(cp_cam.vl['LANE_KEEP_ASSIST']['DRIVE'])
+    camera_lka = cp_cam.vl['LANE_KEEP_ASSIST']
+    self.lka_drive_mode = int(camera_lka['DRIVE'])
+
+    lpa_enabled = bool(camera_lka['LXA_ACTIVATION'])
+    lka_or_lpa_status = camera_lka['STATUS']
+    ret.psaLkaOrLpaState = 'on' if lka_or_lpa_status in (2, 3, 4) else 'off'  # Selected, authorized or active.
+    if lpa_enabled and lka_or_lpa_status in (3, 4):  # Authorized or active.
+      ret.psaLpaState = 'on'
+    else:
+      ret.psaLpaState = 'off'
 
     # blinkers
     blinker = cp_cam.vl['HS2_DAT7_BSI_612']['CDE_CLG_ET_HDC']
