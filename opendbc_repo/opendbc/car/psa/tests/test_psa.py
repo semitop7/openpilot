@@ -30,6 +30,35 @@ def make_car_interface(alpha_long: bool, ev: bool = False):
   return CarInterface(CP)
 
 
+class TestPsaLaneAssistState(unittest.TestCase):
+  def test_lka_or_lpa_state_follows_camera_status(self):
+    CI = make_car_interface(alpha_long=True)
+    packer = CANPacker('psa_aee2010_r3')
+    self.assertEqual(CI.update([]).psaLkaOrLpaState, 'off')
+
+    # Both LKA button presses, then LPA authorization and activation.
+    states = ((2, 0, 'on'), (1, 1, 'off'), (2, 0, 'on'), (3, 1, 'on'), (4, 1, 'on'), (3, 1, 'on'),
+              (0, 0, 'off'), (5, 1, 'off'), (6, 1, 'off'), (7, 1, 'off'))
+    for frame, (status, activation, expected) in enumerate(states, start=1):
+      msg = packer.make_can_msg('LANE_KEEP_ASSIST', 2, {'STATUS': status, 'LXA_ACTIVATION': activation})
+      self.assertEqual(CI.update([(frame * 50_000_000, [msg])]).psaLkaOrLpaState, expected)
+
+  def test_follows_latest_camera_frame(self):
+    CI = make_car_interface(alpha_long=True)
+    packer = CANPacker('psa_aee2010_r3')
+    self.assertEqual(CI.update([]).psaLpaState, 'off')
+
+    states = ((0, 2, 'off'), (1, 3, 'on'), (1, 4, 'on'), (0, 3, 'off'),
+              (1, 2, 'off'), (1, 5, 'off'), (1, 3, 'on'))
+    for frame, (activation, status, expected) in enumerate(states, start=1):
+      stamp = frame * 50_000_000
+      msg = packer.make_can_msg('LANE_KEEP_ASSIST', 2, {'LXA_ACTIVATION': activation, 'STATUS': status})
+      self.assertEqual(CI.update([(stamp, [msg])]).psaLpaState, expected)
+
+    adas = packer.make_can_msg('HS2_DAT_MDD_CMD_452', PSA_ADAS_BUS, {})
+    self.assertEqual(CI.update([(stamp + 1_000_000_000, [adas])]).psaLpaState, 'on')
+
+
 class TestPsaRadarKnockout(unittest.TestCase):
   """The radar ECU knockout has to stay in step with what is actually on the ADAS bus.
 

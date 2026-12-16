@@ -7,6 +7,7 @@ import re
 import secrets
 
 from openpilot.cereal import messaging
+from openpilot.starpilot.car.psa.lka_or_lpa_state import LkaOrLpaState
 from openpilot.starpilot.conditional_mode.manual import Button, ButtonMap, Gesture, Press, TRAFFIC_MODE_ACTION, ioniq6_media_eligible, read_button_map
 from openpilot.starpilot.conditional_mode.status import settings_fingerprint
 
@@ -37,6 +38,7 @@ class TrafficOwner:
   def __init__(self):
     self.status_session = secrets.token_hex(16)
     self.status_sequence = 0
+    self.psa_lka_or_lpa = LkaOrLpaState()
     self.card_session: str | None = None
     self.retired: tuple[str, ...] = ()
     self.card_sequence = 0
@@ -53,6 +55,7 @@ class TrafficOwner:
 
   def reset(self, *, retire: bool = False, preserve_map: bool = False) -> None:
     buttons, map_fingerprint, checked_ns = self.cached_buttons, self.map_fingerprint, self.map_checked_ns
+    self.psa_lka_or_lpa = LkaOrLpaState()
     if retire and self.card_session is not None:
       self.retired = (*self.retired[-7:], self.card_session)
     self.card_session = None
@@ -96,7 +99,8 @@ class TrafficOwner:
     if self.drive_id and drive_id != self.drive_id:
       self.reset()
     gm_distance = gm_profiles_supported(cp)
-    if (not (ioniq6_media_eligible(cp) or gm_distance or controller_toggle or self.controller_source) or
+    psa_lka_or_lpa = getattr(cp, 'brand', '') == 'psa'
+    if (not (psa_lka_or_lpa or ioniq6_media_eligible(cp) or gm_distance or controller_toggle or self.controller_source) or
         not cp.openpilotLongitudinalControl or cp.passive or cp.dashcamOnly or cp.notCar):
       self.reset()
       return TrafficVerdict(False, None, 'unsupported_car', -1, 0, 0, '', '', False)
@@ -118,16 +122,22 @@ class TrafficOwner:
     if controller_toggle:
       self.requested = controller_requested if type(controller_requested) is bool else not self.requested
       self.controller_source = True
-    if self.controller_source:
+    if psa_lka_or_lpa or self.controller_source:
       self.drive_id = drive_id
       self.settings_fingerprint = fingerprint
       authority = (self._fresh(sm, 'carControl', drive_id, now_mono_ns) and
                    self._fresh(sm, 'selfdriveState', drive_id, now_mono_ns) and
                    sm['carControl'].enabled and sm['carControl'].longActive and sm['selfdriveState'].enabled)
-      return TrafficVerdict(self.requested, self.requested if authority else None,
-                            'active' if authority and self.requested else 'off' if authority else 'authority_unavailable',
+      if psa_lka_or_lpa and not self.controller_source:
+        lka_or_lpa_mode = self.psa_lka_or_lpa.update(cp, sm['carState'])
+        self.requested = self.psa_lka_or_lpa.requested
+        effective = lka_or_lpa_mode if authority else None if self.requested else False
+      else:
+        effective = self.requested if authority else None
+      return TrafficVerdict(self.requested, effective,
+                            'active' if effective is True else 'off' if effective is False else 'authority_unavailable',
                             0, now_boot_ns, int(sm.logMonoTime['modelV2']), fingerprint, '',
-                            self.requested if authority else None if self.requested else False, True)
+                            effective if self.requested else False, True)
     # Saved map changes revoke intent even without a new physical event. The
     # bounded poll also catches edits while the media source is silent.
     try:
