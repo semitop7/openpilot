@@ -98,6 +98,11 @@ class CAR(Platforms):
     [PSACarDocs("Peugeot 208 2019-25")],
     CarSpecs(mass=1530, wheelbase=2.54, steerRatio=17.6),
   )
+  PSA_PEUGEOT_2008_DIESEL = PSAPlatformConfig(
+    [PSACarDocs("Peugeot 2008 diesel 2019-25")],
+    # Keep the existing PSA steer-ratio prior until a 2008-specific value is verified.
+    CarSpecs(mass=1270, wheelbase=2.605, steerRatio=17.6, centerToFrontRatio=0.4),
+  )
   PSA_PEUGEOT_508 = PSAPlatformConfig(
     [PSACarDocs("Peugeot 508 2019-23")],
     CarSpecs(mass=1720, wheelbase=2.79, steerRatio=17.6),
