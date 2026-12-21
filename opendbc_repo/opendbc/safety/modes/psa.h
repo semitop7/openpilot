@@ -7,7 +7,7 @@
 #define PSA_STEERING_ALT          773U  // RX from EPS, steering angle
 #define PSA_DRIVER                1390U // RX from XXX, gas pedal
 #define PSA_HS2_DYN_ABR_38D       909U  // RX from UC_FREIN, speed
-#define PSA_HS2_DYN_UCF_MDD_32D   813U  // RX from UC_FREIN, standstill and brake
+#define PSA_HS2_DYN_UCF_MDD_32D   813U  // RX from UC_FREIN, brake
 #define PSA_HS2_DAT_MDD_CMD_452   1106U // RX from BSI, cruise state
 #define PSA_LANE_KEEP_ASSIST      1010U // TX from OP,  EPS
 
@@ -27,8 +27,8 @@
 // the 508 has the EPS on the camera bus
 #define PSA_RX_CHECKS(eps_bus)                                                                                                                                         \
   {.msg = {{PSA_HS2_DAT_MDD_CMD_452, PSA_ADAS_BUS, 6, 20U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* cruise state */                       \
-  {.msg = {{PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS, 8, 25U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* speed */                                  \
-  {.msg = {{PSA_HS2_DYN_UCF_MDD_32D, PSA_ADAS_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* standstill, brake */                  \
+  {.msg = {{PSA_HS2_DYN_ABR_38D, PSA_MAIN_BUS, 8, 25U, .max_counter = 15U}, { 0 }, { 0 }}},  /* speed */                                  \
+  {.msg = {{PSA_HS2_DYN_UCF_MDD_32D, PSA_ADAS_BUS, 8, 50U, .max_counter = 15U, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* brake */                  \
   {.msg = {{PSA_STEERING_ALT, (eps_bus), 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* steering angle */ \
   {.msg = {{PSA_STEERING, PSA_MAIN_BUS, 7, 100U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true}, { 0 }, { 0 }}},  /* driver torque */   \
   {.msg = {{PSA_DRIVER, PSA_CAM_BUS, 6, 10U, .ignore_checksum = true, .ignore_counter = true, .ignore_quality_flag = true},  /* gas pedal, 6 bytes on the 208 */       \
@@ -52,6 +52,10 @@ static uint8_t psa_get_counter(const CANPacket_t *msg) {
   } else {
   }
   return cnt;
+}
+
+static bool psa_get_quality_flag_valid(const CANPacket_t *msg) {
+  return psa_read_be16(msg, 0) != 0xFFFFU;  // 0x38D invalid speed
 }
 
 static uint32_t psa_get_checksum(const CANPacket_t *msg) {
@@ -94,6 +98,7 @@ static void psa_rx_hook(const CANPacket_t *msg) {
     // It reads 0.3% below their average, measured over three drives
     if (msg->addr == PSA_HS2_DYN_ABR_38D) {
       uint32_t speed = psa_read_be16(msg, 0);
+      vehicle_moving = speed > 0U;
       UPDATE_VEHICLE_SPEED((float)speed * 0.01f * KPH_TO_MS);  // VITESSE_VEHICULE_ROUES
     }
   }
@@ -103,7 +108,6 @@ static void psa_rx_hook(const CANPacket_t *msg) {
       pcm_cruise_check((msg->data[2U] >> 7U) & 1U); // RVV_ACC_ACTIVATION_REQ
     }
     if (msg->addr == PSA_HS2_DYN_UCF_MDD_32D) {
-      vehicle_moving = !((msg->data[2] >> 5) & 1U); // VEHICLE_STANDSTILL at bit 21
       // the ESP also sees light presses that the BSI brake switch misses
       brake_pressed = (msg->data[2U] & 0x3U) == 2U;  // APPUI_FREIN_RECONSTRUIT
     }
@@ -249,6 +253,7 @@ const safety_hooks psa_hooks = {
   .rx = psa_rx_hook,
   .tx = psa_tx_hook,
   .get_counter = psa_get_counter,
+  .get_quality_flag_valid = psa_get_quality_flag_valid,
   .get_checksum = psa_get_checksum,
   .compute_checksum = psa_compute_checksum,
 };

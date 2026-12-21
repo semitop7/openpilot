@@ -93,8 +93,11 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
     return self.packer.make_can_msg_safety("HS2_DYN_UCF_MDD_32D", self.ADAS_BUS, values)
 
   def _vehicle_moving_msg(self, speed: float):
-    self._standstill = 0 if speed > self.STANDSTILL_THRESHOLD else 1
-    return self._ucf_msg()
+    return self._speed_msg(speed)
+
+  def test_rx_quality_flag(self):
+    for raw in (0, 1, 0x00FF, 0xFF00, 0xFEFF, 0xFFFE, 0xFFFF, 0):
+      self.assertEqual(self._rx(self._speed_msg(raw / 360)), raw != 0xFFFF, hex(raw))
 
   def _user_brake_msg(self, brake):
     self._brake = bool(brake)
