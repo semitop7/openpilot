@@ -150,6 +150,13 @@ enum class EventName_baa8c5d505f727de: uint16_t {
 };
 CAPNP_DECLARE_ENUM(EventName, baa8c5d505f727de);
 CAPNP_DECLARE_SCHEMA(9da4fa09e052903c);
+CAPNP_DECLARE_SCHEMA(d8b5366eb8bb4c42);
+enum class PsaLaneAssistState_d8b5366eb8bb4c42: uint16_t {
+  UNKNOWN,
+  OFF,
+  ON,
+};
+CAPNP_DECLARE_ENUM(PsaLaneAssistState, d8b5366eb8bb4c42);
 CAPNP_DECLARE_SCHEMA(991a37a6155935a3);
 CAPNP_DECLARE_SCHEMA(e64e81478e6e60af);
 CAPNP_DECLARE_SCHEMA(92f753b674251d74);
@@ -384,6 +391,8 @@ struct CarState {
   class Reader;
   class Builder;
   class Pipeline;
+  typedef ::capnp::schemas::PsaLaneAssistState_d8b5366eb8bb4c42 PsaLaneAssistState;
+
   struct WheelSpeeds;
   struct CruiseState;
   typedef ::capnp::schemas::GearShifter_e004ca45136f6a89 GearShifter;
@@ -392,7 +401,7 @@ struct CarState {
   struct Deprecated;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(9da4fa09e052903c, 10, 6)
+    CAPNP_DECLARE_STRUCT_HEADER(9da4fa09e052903c, 11, 6)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -470,7 +479,7 @@ struct CarState::Deprecated {
   class Pipeline;
 
   struct _capnpPrivate {
-    CAPNP_DECLARE_STRUCT_HEADER(f96665c1dbf3e552, 10, 6)
+    CAPNP_DECLARE_STRUCT_HEADER(f96665c1dbf3e552, 11, 6)
     #if !CAPNP_LITE
     static constexpr ::capnp::_::RawBrandedSchema const* brand() { return &schema->defaultBrand; }
     #endif  // !CAPNP_LITE
@@ -1185,6 +1194,10 @@ public:
 
   inline bool getCarNotReady() const;
 
+  inline  ::cereal::CarState::PsaLaneAssistState getPsaLpaState() const;
+
+  inline  ::cereal::CarState::PsaLaneAssistState getPsaLkaOrLpaState() const;
+
 private:
   ::capnp::_::StructReader _reader;
   template <typename, ::capnp::Kind>
@@ -1383,6 +1396,12 @@ public:
 
   inline bool getCarNotReady();
   inline void setCarNotReady(bool value);
+
+  inline  ::cereal::CarState::PsaLaneAssistState getPsaLpaState();
+  inline void setPsaLpaState( ::cereal::CarState::PsaLaneAssistState value);
+
+  inline  ::cereal::CarState::PsaLaneAssistState getPsaLkaOrLpaState();
+  inline void setPsaLkaOrLpaState( ::cereal::CarState::PsaLaneAssistState value);
 
 private:
   ::capnp::_::StructBuilder _builder;
@@ -6168,6 +6187,34 @@ inline bool CarState::Builder::getCarNotReady() {
 inline void CarState::Builder::setCarNotReady(bool value) {
   _builder.setDataField<bool>(
       ::capnp::bounded<372>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::cereal::CarState::PsaLaneAssistState CarState::Reader::getPsaLpaState() const {
+  return _reader.getDataField< ::cereal::CarState::PsaLaneAssistState>(
+      ::capnp::bounded<40>() * ::capnp::ELEMENTS);
+}
+
+inline  ::cereal::CarState::PsaLaneAssistState CarState::Builder::getPsaLpaState() {
+  return _builder.getDataField< ::cereal::CarState::PsaLaneAssistState>(
+      ::capnp::bounded<40>() * ::capnp::ELEMENTS);
+}
+inline void CarState::Builder::setPsaLpaState( ::cereal::CarState::PsaLaneAssistState value) {
+  _builder.setDataField< ::cereal::CarState::PsaLaneAssistState>(
+      ::capnp::bounded<40>() * ::capnp::ELEMENTS, value);
+}
+
+inline  ::cereal::CarState::PsaLaneAssistState CarState::Reader::getPsaLkaOrLpaState() const {
+  return _reader.getDataField< ::cereal::CarState::PsaLaneAssistState>(
+      ::capnp::bounded<41>() * ::capnp::ELEMENTS);
+}
+
+inline  ::cereal::CarState::PsaLaneAssistState CarState::Builder::getPsaLkaOrLpaState() {
+  return _builder.getDataField< ::cereal::CarState::PsaLaneAssistState>(
+      ::capnp::bounded<41>() * ::capnp::ELEMENTS);
+}
+inline void CarState::Builder::setPsaLkaOrLpaState( ::cereal::CarState::PsaLaneAssistState value) {
+  _builder.setDataField< ::cereal::CarState::PsaLaneAssistState>(
+      ::capnp::bounded<41>() * ::capnp::ELEMENTS, value);
 }
 
 inline float CarState::WheelSpeeds::Reader::getFl() const {
