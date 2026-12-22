@@ -88,48 +88,51 @@ class CarController(CarControllerBase):
     actuators = CC.actuators
 
     # *** lateral ***
-    override = CS.out.steeringPressed and not CS.eps_active
-    apply_angle = actuators.steeringAngleDeg if CS.eps_active else CS.out.steeringAngleDeg
+    steer_frame = self.frame % P.STEER_STEP == 0
+    if steer_frame:
+      override = CS.out.steeringPressed and not CS.eps_active
+      apply_angle = actuators.steeringAngleDeg if CS.eps_active else CS.out.steeringAngleDeg
 
-    # don't take over a wheel that is beyond the lateral accel limit, safety blocks the unwind
-    max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, P)
-    lat_active = CC.latActive and not override and (self.lat_active_last or abs(CS.out.steeringAngleDeg) < max_angle)
+      # don't take over a wheel that is beyond the lateral accel limit, safety blocks the unwind
+      max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, P)
+      within_limits = self.lat_active_last or max(abs(self.apply_angle_last), abs(CS.out.steeringAngleDeg)) < max_angle
+      lat_active = CC.latActive and not override and within_limits
 
-    # blend from the wheel angle to the command on engage
-    if lat_active and not self.lat_active_last:
-      self.engage_frame = 0
-    if lat_active and CS.eps_active and self.engage_frame < ENGAGE_FRAMES:
-      self.engage_frame += 1
-      blend = self.engage_frame / ENGAGE_FRAMES
-      apply_angle = blend * apply_angle + (1 - blend) * CS.out.steeringAngleDeg
-    self.lat_active_last = lat_active
+      # blend from the wheel angle to the command on engage
+      if lat_active and not self.lat_active_last:
+        self.engage_frame = 0
+      if lat_active and CS.eps_active and self.engage_frame < ENGAGE_FRAMES:
+        self.engage_frame += P.STEER_STEP
+        blend = self.engage_frame / ENGAGE_FRAMES
+        apply_angle = blend * apply_angle + (1 - blend) * CS.out.steeringAngleDeg
+      self.lat_active_last = lat_active
 
-    # low-pass filter the command at low speed to suppress jitter
-    if lat_active and CS.eps_active and CS.out.vEgoRaw < 5.0:
-      tau = np.interp(CS.out.vEgoRaw, [0.5, 5.0], [0.3, 0.1])
-      alpha = 1 - math.exp(-DT_CTRL / tau)
-      apply_angle = alpha * apply_angle + (1 - alpha) * self.apply_angle_last
+      # low-pass filter the command at low speed to suppress jitter
+      if lat_active and CS.eps_active and CS.out.vEgoRaw < 5.0:
+        tau = np.interp(CS.out.vEgoRaw, [0.5, 5.0], [0.3, 0.1])
+        alpha = 1 - math.exp(-DT_CTRL * P.STEER_STEP / tau)
+        apply_angle = alpha * apply_angle + (1 - alpha) * self.apply_angle_last
 
-    apply_angle = apply_steer_angle_limits_vm(apply_angle, self.apply_angle_last, CS.out.vEgoRaw,
-                                              CS.out.steeringAngleDeg, lat_active, P, self.VM)
+      apply_angle = apply_steer_angle_limits_vm(apply_angle, self.apply_angle_last, CS.out.vEgoRaw,
+                                                CS.out.steeringAngleDeg, lat_active, P, self.VM)
 
-    # less EPS assist the harder the driver pushes on the wheel, wound down to zero when lateral goes inactive
-    if override:
-      self.torque_factor = 0
-    elif lat_active:
-      target = float(np.interp(abs(CS.out.steeringTorque), P.TORQUE_FACTOR_DRIVER_BP, [P.TORQUE_FACTOR_MAX, P.TORQUE_FACTOR_MIN]))
-      self.torque_factor = min(max(target, self.torque_factor - P.TORQUE_FACTOR_STEP_DOWN), self.torque_factor + P.TORQUE_FACTOR_STEP_UP)
-    else:
-      self.torque_factor = max(self.torque_factor - P.TORQUE_FACTOR_STEP_DOWN, 0)
+      # less EPS assist the harder the driver pushes on the wheel, wound down to zero when lateral goes inactive
+      if override:
+        self.torque_factor = 0
+      elif lat_active:
+        target = float(np.interp(abs(CS.out.steeringTorque), P.TORQUE_FACTOR_DRIVER_BP, [P.TORQUE_FACTOR_MAX, P.TORQUE_FACTOR_MIN]))
+        self.torque_factor = min(max(target, self.torque_factor - P.TORQUE_FACTOR_STEP_DOWN), self.torque_factor + P.TORQUE_FACTOR_STEP_UP)
+      else:
+        self.torque_factor = max(self.torque_factor - P.TORQUE_FACTOR_STEP_DOWN, 0)
 
-    # the EPS drops out on driver override, re-engage with READY -> AUTHORIZED -> ACTIVE
-    # STATUS - 0: UNAVAILABLE, 1: UNSELECTED, 2: READY, 3: AUTHORIZED, 4: ACTIVE
-    if self.torque_factor == 0:
-      self.status = 2
-    elif CS.eps_state in (1, 3):  # authorized, active
-      self.status = 4
-    elif self.frame % P.STATUS_STEP == 0:
-      self.status = 2 if self.status == 4 else self.status + 1
+      # the EPS drops out on driver override, re-engage with READY -> AUTHORIZED -> ACTIVE
+      # STATUS - 0: UNAVAILABLE, 1: UNSELECTED, 2: READY, 3: AUTHORIZED, 4: ACTIVE
+      if self.torque_factor == 0:
+        self.status = 2
+      elif CS.eps_state in (1, 3):  # authorized, active
+        self.status = 4
+      elif self.frame % P.STATUS_STEP == 0:
+        self.status = 2 if self.status == 4 else self.status + 1
 
     # *** longitudinal ***
     if len(CC.orientationNED) == 3:
@@ -260,11 +263,12 @@ class CarController(CarControllerBase):
         counter = (msg['COUNTER'] + 1) % 16
         can_sends.append(create_resume_acc(self.packer, counter, status, msg))
 
-    # rounded up: the frame only says 0, which safety reads as inactive, once the assist really is off
-    can_sends.append(create_lka_steering(self.packer, math.ceil(self.torque_factor), apply_angle, self.status, CS.lka_drive_mode))
-    self.apply_angle_last = apply_angle
+    if steer_frame:
+      # rounded up: the frame only says 0, which safety reads as inactive, once the assist really is off
+      can_sends.append(create_lka_steering(self.packer, math.ceil(self.torque_factor), apply_angle, self.status, CS.lka_drive_mode))
+      self.apply_angle_last = apply_angle
 
     new_actuators = actuators.as_builder()
-    new_actuators.steeringAngleDeg = apply_angle
+    new_actuators.steeringAngleDeg = self.apply_angle_last
     self.frame += 1
     return new_actuators, can_sends

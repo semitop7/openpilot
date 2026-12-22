@@ -52,7 +52,7 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   ANGLE_RATE_DOWN = None
 
   # Real time limits
-  LATERAL_FREQUENCY = 100  # Hz
+  LATERAL_FREQUENCY = 20  # Hz
 
   cnt_angle_cmd = 0
 
@@ -98,6 +98,14 @@ class TestPsaSafetyBase(common.CarSafetyTest, common.AngleSteeringSafetyTest):
   def test_rx_quality_flag(self):
     for raw in (0, 1, 0x00FF, 0xFF00, 0xFEFF, 0xFFFE, 0xFFFF, 0):
       self.assertEqual(self._rx(self._speed_msg(raw / 360)), raw != 0xFFFF, hex(raw))
+
+  def test_speed_bits_and_independent_brake(self):
+    for raw in [0, *(1 << bit for bit in range(16)), 0xFFFE, 0]:
+      self.assertTrue(self._rx(self._speed_msg(raw / 360)))
+      self.assertEqual(self.safety.get_vehicle_moving(), raw != 0)
+      self.assertTrue(self._rx(self._user_brake_msg(True)))
+      self.assertTrue(self.safety.get_brake_pressed_prev())
+      self.assertEqual(self.safety.get_vehicle_moving(), raw != 0)
 
   def _user_brake_msg(self, brake):
     self._brake = bool(brake)

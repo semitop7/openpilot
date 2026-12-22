@@ -36,7 +36,7 @@ class PSAFlags(IntFlag):
 
 
 class CarControllerParams:
-  STEER_STEP = 1  # Angle command is sent at 100 Hz
+  STEER_STEP = 5  # 20 Hz
   STATUS_STEP = 5  # frames per step of the EPS activation sequence
   STEER_DRIVER_ALLOWANCE = 0.5  # Driver intervention threshold, Nm
 
@@ -44,8 +44,7 @@ class CarControllerParams:
     390,  # deg, EPS max
     MAX_LATERAL_ACCEL=MAX_LATERAL_ACCEL,
     MAX_LATERAL_JERK=MAX_LATERAL_JERK,
-    # about what the EPS turns the wheel at hands off, a faster command only runs ahead of the wheel
-    MAX_ANGLE_RATE=1.5,  # deg/10ms frame
+    MAX_ANGLE_RATE=12.5,  # deg/50ms frame, 250 deg/s
   )
 
   # EPS assist (TORQUE_FACTOR, percent), reduced as the driver pushes on the wheel so an override meets a
@@ -53,11 +52,11 @@ class CarControllerParams:
   TORQUE_FACTOR_MAX = 100
   TORQUE_FACTOR_MIN = 5  # never 0 while steering, safety reads 0 as inactive
   TORQUE_FACTOR_DRIVER_BP = [0.5, 1.5]  # Nm of driver torque, max to min
-  TORQUE_FACTOR_STEP_DOWN = 10  # per frame
+  TORQUE_FACTOR_STEP_DOWN = 10 * STEER_STEP  # preserve the ramp duration at 20 Hz
   # Back up much slower than down, as Hyundai's angle torque gain does (0.004 up against 0.014 down per frame):
   # at 2 per frame the assist pumped under an override, the wheel yields, the driver's torque dips, the assist
   # returned within 0.2 s and the EPS pushed back. Floor to full now takes 1.9 s
-  TORQUE_FACTOR_STEP_UP = 0.5  # per frame
+  TORQUE_FACTOR_STEP_UP = 0.5 * STEER_STEP  # per steering command
 
   # safety rejects decel requests outside this, see PSA_LONG_LIMITS in psa.h
   ACCEL_MIN = -3.5  # m/s^2

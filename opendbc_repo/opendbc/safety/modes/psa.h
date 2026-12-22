@@ -148,14 +148,14 @@ static bool psa_tx_hook(const CANPacket_t *msg) {
   static const AngleSteeringLimits PSA_STEERING_LIMITS = {
     .max_angle = 3900,  // 390 deg
     .angle_deg_to_can = 10.0f,
-    .frequency = 100U,
+    .frequency = 20U,
   };
 
   // NOTE: based off PSA_PEUGEOT_208 to match openpilot
   static const AngleSteeringParams PSA_STEERING_PARAMS = {
-    .slip_factor = -0.0006603474685883592,  // calc_slip_factor(VM)
-    .steer_ratio = 17.6,
-    .wheelbase = 2.54,
+    .slip_factor = -0.0006603473577153204f,  // calc_slip_factor(VM)
+    .steer_ratio = 17.6f,
+    .wheelbase = 2.54f,
   };
 
   // decel is 0.05 m/s^2 per bit from -10.65, torques are offset by 4000 Nm
