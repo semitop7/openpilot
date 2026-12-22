@@ -88,23 +88,24 @@ class CarController(CarControllerBase):
     actuators = CC.actuators
 
     # *** lateral ***
-    apply_angle = actuators.steeringAngleDeg
+    override = CS.out.steeringPressed and not CS.eps_active
+    apply_angle = actuators.steeringAngleDeg if CS.eps_active else CS.out.steeringAngleDeg
 
     # don't take over a wheel that is beyond the lateral accel limit, safety blocks the unwind
     max_angle = get_max_angle_vm(max(CS.out.vEgoRaw, 1), self.VM, P)
-    lat_active = CC.latActive and (self.lat_active_last or abs(CS.out.steeringAngleDeg) < max_angle)
+    lat_active = CC.latActive and not override and (self.lat_active_last or abs(CS.out.steeringAngleDeg) < max_angle)
 
     # blend from the wheel angle to the command on engage
     if lat_active and not self.lat_active_last:
       self.engage_frame = 0
-    if lat_active and self.engage_frame < ENGAGE_FRAMES:
+    if lat_active and CS.eps_active and self.engage_frame < ENGAGE_FRAMES:
       self.engage_frame += 1
       blend = self.engage_frame / ENGAGE_FRAMES
       apply_angle = blend * apply_angle + (1 - blend) * CS.out.steeringAngleDeg
     self.lat_active_last = lat_active
 
     # low-pass filter the command at low speed to suppress jitter
-    if lat_active and CS.out.vEgoRaw < 5.0:
+    if lat_active and CS.eps_active and CS.out.vEgoRaw < 5.0:
       tau = np.interp(CS.out.vEgoRaw, [0.5, 5.0], [0.3, 0.1])
       alpha = 1 - math.exp(-DT_CTRL / tau)
       apply_angle = alpha * apply_angle + (1 - alpha) * self.apply_angle_last
@@ -113,7 +114,9 @@ class CarController(CarControllerBase):
                                               CS.out.steeringAngleDeg, lat_active, P, self.VM)
 
     # less EPS assist the harder the driver pushes on the wheel, wound down to zero when lateral goes inactive
-    if lat_active:
+    if override:
+      self.torque_factor = 0
+    elif lat_active:
       target = float(np.interp(abs(CS.out.steeringTorque), P.TORQUE_FACTOR_DRIVER_BP, [P.TORQUE_FACTOR_MAX, P.TORQUE_FACTOR_MIN]))
       self.torque_factor = min(max(target, self.torque_factor - P.TORQUE_FACTOR_STEP_DOWN), self.torque_factor + P.TORQUE_FACTOR_STEP_UP)
     else:
